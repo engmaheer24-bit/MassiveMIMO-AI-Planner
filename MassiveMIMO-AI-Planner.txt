@@ -1,0 +1,242 @@
+import xml.etree.ElementTree as ET
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+
+# 1. Load and parse the XML map file
+file_path = 'map.xml'
+
+try:
+    tree = ET.parse(file_path)
+    root = tree.getroot()
+    print(f"✅ Successfully loaded and parsed: {file_path}")
+except FileNotFoundError:
+    print(f"❌ Error: {file_path} not found. Please ensure the file is uploaded to the directory.")
+except ET.ParseError:
+    print(f"❌ Error: Failed to parse {file_path}. Check if the XML format is valid.")
+
+# 2. Extract Nodes and convert to coordinates
+nodes = []
+# Searching for all 'nd' elements within the XML structure
+for node in root.findall('.//nd'):
+    # Simulating spatial coordinates (X, Y) for a 2km x 2km area
+    # In real-world scenarios, these would be mapped to latitude/longitude
+    nodes.append({
+        'id': node.get('ref'),
+        'x': np.random.uniform(0, 2000), # Distance in meters
+        'y': np.random.uniform(0, 2000)  # Distance in meters
+    })
+
+# Convert list of dictionaries to a DataFrame for easier manipulation
+df = pd.DataFrame(nodes)
+
+# 3. Visualize the simulation environment (El Mukkatam area)
+plt.figure(figsize=(8, 8))
+plt.scatter(df['x'], df['y'], s=5, c='darkgreen', alpha=0.5)
+
+plt.title("Map Nodes Visualization: El Mukkatam Simulation")
+plt.xlabel("X-Coordinate (meters)")
+plt.ylabel("Y-Coordinate (meters)")
+plt.grid(True, linestyle='--', alpha=0.3)
+
+plt.show()
+
+
+
+
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+# 1. System Parameters
+M = 128  # Number of antennas (Massive MIMO Configuration)
+BS_x, BS_y = 1000, 1000  # Base Station coordinates (Center of the 2km x 2km area)
+P_transmit_dBm = 40  # Transmit power in dBm
+Noise_power_dBm = -100  # Noise floor in dBm
+
+# 2. Physics & Communications Logic
+def calculate_se_metrics(row):
+    # Calculate Euclidean distance between the BS and the user
+    dist = np.sqrt((row['x'] - BS_x)**2 + (row['y'] - BS_y)**2)
+    dist = max(dist, 10)  # Minimum distance threshold to avoid singularity
+    
+    # Simple Path Loss Model (Urban Micro-cell environment)
+    # path_loss calculation based on distance-dependent attenuation
+    path_loss_linear = 10**((P_transmit_dBm - (20 * np.log10(dist) + 30)) / 10)
+    
+    # Calculate Signal-to-Noise Ratio (SNR) including Massive MIMO Array Gain (M)
+    noise_linear = 10**(Noise_power_dBm / 10)
+    snr = (M * path_loss_linear) / noise_linear
+    
+    # Shannon Capacity Formula for Spectral Efficiency (SE)
+    se = np.log2(1 + snr)
+    return dist, se
+
+# 3. Apply Calculations to the Dataset
+# Assuming 'df' is the DataFrame containing the extracted nodes from previous steps
+df['Distance'], df['SE'] = zip(*df.apply(calculate_se_metrics, axis=1))
+
+# 4. Visualization: Spectral Efficiency Heatmap
+plt.figure(figsize=(10, 7))
+
+# Plot user nodes colored by Spectral Efficiency (Viridis: Yellow = High, Purple = Low)
+scatter = plt.scatter(df['x'], df['y'], c=df['SE'], cmap='viridis', s=30, edgecolors='k', linewidth=0.2)
+cbar = plt.colorbar(scatter)
+cbar.set_label('Spectral Efficiency (bits/s/Hz)', rotation=270, labelpad=15)
+
+# Plot the Base Station (BS) location as a red triangle
+plt.scatter(BS_x, BS_y, c='red', marker='^', s=250, label='Massive MIMO Base Station', edgecolors='white')
+
+plt.title("Massive MIMO Simulation: Spectral Efficiency Heatmap (El Mukkatam)")
+plt.xlabel("X-Coordinate (meters)")
+plt.ylabel("Y-Coordinate (meters)")
+plt.legend(loc='upper right')
+plt.grid(True, linestyle='--', alpha=0.6)
+plt.show()
+
+# 5. Simulation Summary Output
+print("✅ Simulation for El Mukkatam area completed successfully.")
+print(f"📊 Average Spectral Efficiency: {df['SE'].mean():.2f} bps/Hz")
+print(f"📡 Peak Spectral Efficiency (Near BS): {df['SE'].max():.2f} bps/Hz")
+
+
+
+
+
+
+import tensorflow as tf
+from tensorflow.keras import layers, models
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+import matplotlib.pyplot as plt
+
+# 1. Data Preparation for Machine Learning
+# Features: Coordinates (x, y) | Target: Spectral Efficiency (SE)
+X = df[['x', 'y']].values
+y = df['SE'].values
+
+# Split data into Training (80%) and Testing (20%) sets
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+# Feature Scaling to normalize the input range and accelerate convergence
+scaler = StandardScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_test_scaled = scaler.transform(X_test)
+
+# 2. Building the Artificial Neural Network (ANN) Architecture
+model = models.Sequential([
+    layers.Dense(64, activation='relu', input_shape=(2,)), # Input Layer (x, y)
+    layers.Dense(32, activation='relu'),                  # Hidden Layer 1
+    layers.Dense(16, activation='relu'),                  # Hidden Layer 2
+    layers.Dense(1)                                       # Output Layer (Predicted SE value)
+])
+
+# 3. Model Compilation and Training
+model.compile(optimizer='adam', loss='mse', metrics=['mae'])
+
+print("Training the Neural Network on the spatial data dataset...")
+# Train the model with validation split to monitor overfitting
+history = model.fit(X_train_scaled, y_train, epochs=100, batch_size=16, validation_split=0.2, verbose=0)
+
+# 4. Model Evaluation
+loss, mae = model.evaluate(X_test_scaled, y_test, verbose=0)
+print(f"✅ Training completed!")
+print(f"📊 Mean Absolute Error (MAE) on test set: {mae:.4f} bps/Hz")
+
+# 5. Training Progress Visualization (Learning Curves)
+plt.figure(figsize=(10, 6))
+plt.plot(history.history['loss'], label='Training Loss (MSE)')
+plt.plot(history.history['val_loss'], label='Validation Loss (MSE)')
+plt.title('Neural Network Learning Progress')
+plt.xlabel('Epochs')
+plt.ylabel('Mean Squared Error')
+plt.legend()
+plt.grid(True, linestyle='--', alpha=0.5)
+plt.show()
+
+
+
+
+
+# Prediction function for new coordinates within the simulation boundaries
+def predict_network_performance(x_coord, y_coord):
+    # 1. Prepare the input coordinates as a 2D array
+    new_coords = np.array([[x_coord, y_coord]])
+    
+    # 2. Apply the same scaling transformation used during training
+    new_coords_scaled = scaler.transform(new_coords)
+    
+    # 3. Perform inference using the trained ANN model
+    prediction = model.predict(new_coords_scaled, verbose=0)
+    
+    # 4. Calculate actual Euclidean distance from the Base Station (for reference)
+    dist = np.sqrt((x_coord - BS_x)**2 + (y_coord - BS_y)**2)
+    
+    print(f"--- AI Network Performance Report ---")
+    print(f"📍 Location: ({x_coord}, {y_coord})")
+    print(f"📏 Distance from BS: {dist:.2f} meters")
+    print(f"🚀 Predicted Spectral Efficiency (SE): {prediction[0][0]:.2f} bps/Hz")
+    print(f"--------------------------------------")
+
+# Example Usage: Test any coordinates within the 0 to 2000 range
+predict_network_performance(x_coord=1500, y_coord=800)
+
+
+
+
+
+
+
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+
+# 1. Select 5 random samples from the Test Set (Unseen data)
+random_indices = np.random.choice(len(X_test), 5, replace=False)
+sample_locations = X_test[random_indices]
+actual_se = y_test[random_indices]
+
+# 2. Perform Inference with the AI Model
+sample_locations_scaled = scaler.transform(sample_locations)
+predicted_se = model.predict(sample_locations_scaled, verbose=0).flatten()
+
+# 3. Create a Validation Table for comparison
+comparison_df = pd.DataFrame({
+    'Location (X, Y)': [f"({int(x)}, {int(y)})" for x, y in sample_locations],
+    'Ground Truth (Math SE)': actual_se,
+    'AI Predicted SE': predicted_se,
+    'Accuracy (%)': 100 - (np.abs(actual_se - predicted_se) / actual_se * 100)
+})
+
+print("📊 Validation Table: Mathematical Calculations vs. AI Predictions (El Mukkatam):")
+# Use print(comparison_df.round(3)) if 'display' is not available in your environment
+display(comparison_df.round(3))
+
+# 4. Visualization: Comparison Bar Chart
+plt.figure(figsize=(10, 6))
+x_axis = np.arange(5)
+
+# Plotting both sets of data for visual alignment check
+plt.bar(x_axis - 0.2, actual_se, 0.4, label='Mathematical (Ground Truth)', color='royalblue', alpha=0.8)
+plt.bar(x_axis + 0.2, predicted_se, 0.4, label='AI Prediction', color='darkorange', alpha=0.8)
+
+plt.xticks(x_axis, [f"User Sample {i+1}" for i in range(5)])
+plt.ylabel('Spectral Efficiency (bps/Hz)')
+plt.title('Model Validation: Mathematical Model vs. AI Inference')
+plt.legend()
+plt.grid(axis='y', linestyle='--', alpha=0.7)
+
+plt.tight_layout()
+plt.show()
+
+
+
+
+
+
+
+
+
+
+
+
